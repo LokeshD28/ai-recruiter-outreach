@@ -1,7 +1,7 @@
 import fs from "fs/promises";
-// pdf-parse ships its debug harness in index.js; import the implementation
-// directly to avoid it trying to read a sample file at require time.
-import pdfParse from "pdf-parse/lib/pdf-parse.js";
+// pdf-parse runs a debug harness only when it is the entry module
+// (`!module.parent`); imported as a dependency it just exposes the parser.
+import pdfParse from "pdf-parse";
 import { BadRequestError } from "../utils/errors";
 
 /**
