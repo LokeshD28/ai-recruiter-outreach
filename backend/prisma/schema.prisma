@@ -1,0 +1,126 @@
+// Prisma schema for the AI Recruiter Outreach platform.
+// Docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OutreachStatus {
+  DRAFT
+  GENERATED
+  SENT
+  FAILED
+}
+
+enum HistoryStatus {
+  SENT
+  FAILED
+}
+
+/// Application users.
+model User {
+  id                 String   @id @default(cuid())
+  email              String   @unique
+  name               String
+  passwordHash       String
+  // Gmail OAuth2 — stored once the user connects their Google account.
+  googleRefreshToken String?
+  googleEmail        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  resumes      Resume[]
+  outreachJobs OutreachJob[]
+  history      OutreachHistory[]
+
+  @@map("users")
+}
+
+/// Uploaded resume PDFs and their extracted text.
+model Resume {
+  id            String   @id @default(cuid())
+  userId        String
+  fileName      String
+  storedName    String
+  filePath      String
+  mimeType      String   @default("application/pdf")
+  sizeBytes     Int
+  extractedText String   @db.Text
+  createdAt     DateTime @default(now())
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  outreachJobs OutreachJob[]
+
+  @@index([userId])
+  @@map("resumes")
+}
+
+/// A single outreach effort: resume + job description + recruiter target.
+model OutreachJob {
+  id             String         @id @default(cuid())
+  userId         String
+  resumeId       String
+  companyName    String
+  recruiterEmail String
+  jobDescription String         @db.Text
+  status         OutreachStatus @default(DRAFT)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resume          Resume            @relation(fields: [resumeId], references: [id], onDelete: Restrict)
+  generatedEmails GeneratedEmail[]
+  history         OutreachHistory[]
+
+  @@index([userId])
+  @@index([resumeId])
+  @@map("outreach_jobs")
+}
+
+/// Each Claude generation (and edit) for an outreach job. Versioned.
+model GeneratedEmail {
+  id            String   @id @default(cuid())
+  outreachJobId String
+  subject       String
+  body          String   @db.Text
+  model         String
+  version       Int      @default(1)
+  isSent        Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  outreachJob OutreachJob       @relation(fields: [outreachJobId], references: [id], onDelete: Cascade)
+  history     OutreachHistory[]
+
+  @@index([outreachJobId])
+  @@map("generated_emails")
+}
+
+/// Immutable log of every send attempt.
+model OutreachHistory {
+  id               String        @id @default(cuid())
+  userId           String
+  outreachJobId    String
+  generatedEmailId String?
+  companyName      String
+  recruiterEmail   String
+  subject          String
+  body             String        @db.Text
+  status           HistoryStatus
+  gmailMessageId   String?
+  errorMessage     String?
+  sentAt           DateTime?
+  createdAt        DateTime      @default(now())
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  outreachJob    OutreachJob     @relation(fields: [outreachJobId], references: [id], onDelete: Cascade)
+  generatedEmail GeneratedEmail? @relation(fields: [generatedEmailId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([outreachJobId])
+  @@map("outreach_history")
+}
